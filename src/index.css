@@ -9,6 +9,7 @@ body {
   @apply bg-slate-50 text-slate-900 font-sans;
 }
 
+/* ========== 你原本主遊戲的自訂樣式 ========== */
 .glass {
   @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-xl;
 }
@@ -39,4 +40,14 @@ body {
 
 .rotate-y-180 {
   transform: rotateY(180deg);
+}
+
+/* ========== 口語小遊戲 (OralGame) 專用的自訂樣式 ========== */
+@layer components {
+  /* 這邊放小遊戲專屬的背景光暈特效 */
+  .progress-blob {
+    @apply absolute w-64 h-64 bg-indigo-100 rounded-full mix-blend-multiply filter blur-3xl opacity-70;
+  }
+  
+  /* 如果小遊戲原始碼的 index.css 裡還有其他自訂 class，請通通複製貼到這個區塊內 */
 }

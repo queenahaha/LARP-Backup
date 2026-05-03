@@ -9,6 +9,7 @@ export function cn(...inputs: ClassValue[]) {
 export interface User {
   id: number;
   email: string;
+  avatar?: string;
   last_played: string;
 }
 

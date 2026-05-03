@@ -604,6 +604,7 @@ export const NotebookModal: React.FC<NotebookModalProps> = ({
 
           // 🌟 2. 動態載入對應序章
           const prologueData = currentScriptId === 2 ? NARRATIONS_SCRIPT2_PROLOGUE : NARRATIONS_SCRIPT1_PROLOGUE;
+          console.log("現在準備播放序章，接收到的劇本 ID 是：", currentScriptId);
 
           const dynamicInfoTexts: any[] = [
             { 

@@ -144,7 +144,7 @@ export const ACT_SCRIPT_1_PROLOGUE: Act = {
 // ── 第二幕：密室與屍體 ────────────────────────
 export const ACT_SCRIPT_1_ACT2: Act = {
   id: 'script1_act2',
-  title: '第二幕：密室與屍體',
+  title: '第一幕：密室與屍體',
   backgroundImage: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
   beats: buildBeats({
     narrations: NARRATIONS_SCRIPT1_ACT2,
@@ -199,37 +199,39 @@ export const ACT_SCRIPT_2_PROLOGUE: Act = {
     narrations: NARRATIONS_SCRIPT2_PROLOGUE, // 🌟 綁定第二個劇本的文案
     pauseAfterEach: false,
     // 💡 注意：這裡的 'n7' 代表最後一段的 id，請根據你 narrations.ts 裡實際的最後一段 id 修改（例如可能是 'n5' 或 'n8'）
-    pauseLabel: (id) => (id === 'n7' ? '進入角色選擇' : '繼續'),
+    pauseLabel: (id) => (id === 'n12' ? '進入角色選擇' : '繼續'),
     dialogueAfter: {},
   }),
 };
 
 export const ACT_SCRIPT_2_ACT2: Act = {
   id: 'script2_act2',
-  title: '第二幕：(你的標題)',
+  title: '第一幕：暴雨中的槍聲',
   backgroundImage: 'linear-gradient(135deg, #1e1b4b 0%, #1e293b 100%)',
   beats: buildBeats({
     narrations: NARRATIONS_SCRIPT2_ACT2,
     pauseAfterEach: false,
-    pauseLabel: (id) => (id === 'n7' ? '開始搜查' : '繼續'), // 假設 n7 是最後一段
+    // 🌟 對應到你文本的最後一段 n7，把繼續按鈕改成「閱讀死者日記」
+    pauseLabel: (id) => (id === 'n7' ? '閱讀死者日記' : '繼續'), 
     dialogueAfter: {
-      n1_2: [
+      // 🌟 在第 5 段旁白 (n5：兩個人影被逼退到涼亭) 後，插入對峙交談
+      n5: [
         {
           characterName: '朴警官', 
-          defaultLine: '嗨嗨',
-          prompt: '【請開麥發言】困惑地詢問另外兩人來這裡的目的，記住別洩漏自己的秘密。',
+          defaultLine: '都給我出來！手舉高！大半夜的躲在這邊做什麼！',
+          prompt: '【請開麥發言】請表現出警察的威勢，將附近的人都給嚇出來。',
           micFallbackDelay: 8000,
         },
         {
           characterName: '尹夫人',
-          defaultLine: 'holy',
-          prompt: '【請開麥發言】解釋自己為什麼要來這裡，想辦法在藏住目的的情況下證明自己是被邀請的。',
+          defaultLine: '啊！別開槍！我是聽到槍聲嚇到才躲起來的！',
+          prompt: '【請開麥發言】表現出自己的驚嚇跟恐慌，假裝自己也是聽到槍聲才躲起來。',
           micFallbackDelay: 8000,
         },
         {
           characterName: '老張',
-          defaultLine: 'heyheyhey',
-          prompt: '【請開麥發言】解釋自己為什麼要來這裡，記得假裝自己剛到，可以拿出證據。',
+          defaultLine: '長官別開槍！我是這裡的警衛，聽到聲音過來看看... 天啊！那是屍體嗎！',
+          prompt: '【請開麥發言】解釋自己在附近的原因，表現出驚嚇跟恐慌，這才發現有屍體。',
           micFallbackDelay: 8000,
         }
       ],

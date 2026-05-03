@@ -81,6 +81,7 @@ interface Room {
   moreDiscussionVotes?: Record<string, boolean>;
   turnsPassed?: number;
   readyUsers?: Set<string>;
+  hasPlayedAct2?: boolean; // 🌟 新增：標記第一幕是否已演出
 }
 
 // ── 常數 ──────────────────────────────────────────────────
@@ -140,11 +141,9 @@ function getPublicRooms(scriptId: number) {
     }));
 }
 
-// 🌟 決定「第一次討論結束後」要走哪個 phase（劇本 2 多一個發放日記）
+
+// 🌟 決定「第一次討論結束後」要走哪個 phase（修改：現在一律直接進第二次搜查）
 function getNextRoundStartPhase(scriptId: number): { phase: AppPhase; duration: number } {
-  if (scriptId === 2) {
-    return { phase: 'diary_reveal', duration: 120 };
-  }
   return { phase: 'game_search', duration: 300 };
 }
 
@@ -228,16 +227,21 @@ export function registerSocketHandlers(io: Server) {
     if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
 
     // 🌟 核心修正：當地圖階段開始時的處理
+    // 🌟 核心修正：加入 !room.hasPlayedAct2 防火牆，阻斷無限輪迴
     if (phase === 'game_search') {
-      if (room.currentRound === 1) {
+      if (room.currentRound === 1 && !room.hasPlayedAct2) {
         room.phaseEndTime = undefined;
-        const act2Id = `script${room.scriptId}_act2`;   // 🌟 動態
+        const act2Id = `script${room.scriptId}_act2`;
         room.currentActId = act2Id;
         room.currentActBeatIndex = 0;
         room.actBeatReady = new Set<string>();
+        
+        room.hasPlayedAct2 = true; // 🌟 關鍵鎖死：告訴系統第一幕已經演過了，下次進來不准再演！
+        
         io.to(roomId).emit('act_started', { actId: act2Id, beatIndex: 0 });
       } else {
-        // 🌟 第二輪搜查：不演戲，直接開始 5 分鐘搜查倒數！
+        // 🌟 日記看完後回來，或是進入第二輪，都不再演戲，直接啟動 300 秒倒數！
+        room.currentActId = null; // 安全起見，強制清空殘留的演出狀態
         room.phaseEndTime = Date.now() + durationSeconds * 1000;
         room.phaseTimeout = setTimeout(() => { autoNextPhase(roomId); }, durationSeconds * 1000);
       }
@@ -258,7 +262,7 @@ export function registerSocketHandlers(io: Server) {
         u.isMicOn = false;
         u.lastSpokeTime = Date.now();
       });
-      room.currentSpeakerIndex = 0;
+      room.currentSpeakerIndex = -1;
 
       if (room.silenceCheckInterval) clearInterval(room.silenceCheckInterval);
       room.silenceCheckInterval = setInterval(() => {
@@ -370,8 +374,7 @@ export function registerSocketHandlers(io: Server) {
 
     // 🌟 新增：日記環節時間到，將回合設為 2，並進入第二次地圖搜查
     if (room.phase === 'diary_reveal') {
-      room.currentRound = 2;
-      startPhase(roomId, 'game_search', 300); // 第二次搜查給 5 分鐘
+      startPhase(roomId, 'game_search', 300); // 再次進入搜查（此時 hasPlayedAct2=true，會直接倒數）
       return;
     }
 
@@ -422,7 +425,7 @@ export function registerSocketHandlers(io: Server) {
 
     // ── 房間管理 ──────────────────────────────────────────
 
-    socket.on('create_room', (data: { email: string; scriptId: number; isPublic?: boolean }) => {
+    socket.on('create_room', (data: { email: string; scriptId: number; isPublic?: boolean; avatar?: string }) => {
       const roomId = generateRoomId();
       currentRoomId = roomId;
       rooms.set(roomId, {
@@ -433,7 +436,8 @@ export function registerSocketHandlers(io: Server) {
           id: socket.id,
           email: data.email,
           isHost: true,
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.email}`,
+          // 🌟 核心修改：優先使用前端傳來的 avatar，沒有才用預設的
+          avatar: data.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.email}`,
           isReady: false,
           connectionStatus: 'online',
         }],
@@ -457,6 +461,7 @@ export function registerSocketHandlers(io: Server) {
         actBeatReady: new Set<string>(),
         votes: {},
         voteRound: 1,
+        hasPlayedAct2: false,
       });
       socket.join(roomId);
       io.to(roomId).emit('room_state', getRoomState(roomId));
@@ -519,7 +524,8 @@ export function registerSocketHandlers(io: Server) {
       }
     });
 
-    socket.on('join_room', (data: { email: string; roomId: string }) => {
+    // 🌟 在 data 的型別中加上 avatar?: string
+    socket.on('join_room', (data: { email: string; roomId: string; avatar?: string }) => {
       const roomId = data.roomId.toUpperCase().trim();
       const room = rooms.get(roomId)!;
       if (room && room.status === 'waiting') {
@@ -528,7 +534,8 @@ export function registerSocketHandlers(io: Server) {
           id: socket.id,
           email: data.email,
           isHost: false,
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.email}`,
+          // 🌟 核心修改：優先使用前端傳來的 avatar
+          avatar: data.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.email}`,
           isReady: false,
           connectionStatus: 'online',
         });
@@ -657,10 +664,10 @@ export function registerSocketHandlers(io: Server) {
         io.to(currentRoomId).emit('room_state', getRoomState(currentRoomId));
 
         if (room.readyUsers.size >= playingCount) {
-          // 新增：如果大家都提早看完日記，直接進第二輪地圖
+          // 如果大家都提早看完日記，回到地圖搜查
           if (room.phase === 'diary_reveal') {
             if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
-            room.currentRound = 2;
+            // ⚠️ 這裡絕對不可以有 room.currentRound = 2; 否則會直接跳過之後的會議討論
             startPhase(currentRoomId, 'game_search', 300);
           } else {
             autoNextPhase(currentRoomId);
@@ -964,15 +971,21 @@ socket.on('end_act', () => {
 
       io.to(room.id).emit('act_ended', { actId: endedActId });
 
-      // 🌟 只有當第二幕結束時，才正式啟動地圖的 300 秒搜查倒數！
+      // 🌟 當第一幕 (act2) 結束時的處理
       if (endedActId?.endsWith('_act2') && room.phase === 'game_search') {
-        const searchDuration = 300; 
-        room.phaseEndTime = Date.now() + searchDuration * 1000;
-        
-        if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
-        room.phaseTimeout = setTimeout(() => { autoNextPhase(room.id); }, searchDuration * 1000);
-        
-        io.to(room.id).emit('room_state', getRoomState(room.id)); 
+        if (room.scriptId === 2) {
+          // 🌟 劇本 2：第一幕結束後，進入死者日記環節 (給予 120 秒閱讀)
+          startPhase(room.id, 'diary_reveal', 120);
+        } else {
+          // 🌟 其他劇本：直接正式啟動地圖的 300 秒搜查倒數
+          const searchDuration = 300; 
+          room.phaseEndTime = Date.now() + searchDuration * 1000;
+          
+          if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
+          room.phaseTimeout = setTimeout(() => { autoNextPhase(room.id); }, searchDuration * 1000);
+          
+          io.to(room.id).emit('room_state', getRoomState(room.id)); 
+        }
       }
     });
 

@@ -62,7 +62,11 @@ export const JoinModal: React.FC<JoinModalProps> = ({
                   if (e.key === 'Enter') {
                     const val = (e.target as HTMLInputElement).value;
                     if (val) {
-                      socket?.emit('join_room', { email: user?.email, roomId: val.toUpperCase().trim() });
+                      socket?.emit('join_room', {
+                        email: user?.email,
+                        avatar: user?.avatar, // 🌟 確保加入房間時帶著頭貼
+                        roomId: val.toUpperCase().trim()
+                      });
                       setShowJoinModal(false);
                     }
                   }
@@ -72,7 +76,11 @@ export const JoinModal: React.FC<JoinModalProps> = ({
                 onClick={() => {
                   const input = document.getElementById('manual-room-id') as HTMLInputElement;
                   if (input.value) {
-                    socket?.emit('join_room', { email: user?.email, roomId: input.value.toUpperCase().trim() });
+                    socket?.emit('join_room', { 
+                      email: user?.email, 
+                      avatar: user?.avatar, // 🌟 確保加入房間時帶著頭貼
+                      roomId: input.value.toUpperCase().trim() 
+                    });
                     setShowJoinModal(false);
                   }
                 }}
@@ -98,7 +106,12 @@ export const JoinModal: React.FC<JoinModalProps> = ({
                   <button
                     key={room.id}
                     onClick={() => {
-                      socket?.emit('join_room', { email: user?.email, roomId: room.id });
+                      // 🌟 同樣在公開房間的加入按鈕補上 avatar
+                      socket?.emit('join_room', { 
+                        email: user?.email, 
+                        avatar: user?.avatar, 
+                        roomId: room.id 
+                      });
                       setShowJoinModal(false);
                     }}
                     className="w-full flex items-center justify-between p-4 bg-slate-50 border border-slate-100 rounded-2xl hover:border-indigo-200 hover:bg-indigo-50/50 transition-all group"

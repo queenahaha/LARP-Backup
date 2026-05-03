@@ -46,7 +46,56 @@ import { EvidenceModal } from './components/EvidenceModal';
 import { ShopModal } from './components/ShopModal';
 import { Mascot } from './components/Mascot';
 import { ReportPage } from './components/ReportModal';
+import { Dice5 } from 'lucide-react'; // 記得在上方 import
+import { AudioManager } from './components/AudioManager';
 
+function AvatarSelectionScreen({ onConfirm }: { onConfirm: (url: string) => void }) {
+  const [seed, setSeed] = useState(Math.random().toString(36).substring(7));
+  const [avatarUrl, setAvatarUrl] = useState('');
+
+  const roll = () => {
+    const newSeed = Math.random().toString(36).substring(2, 15);
+    // 延用您提供 HTML 的參數
+    const url = `https://api.dicebear.com/7.x/avataaars/svg?seed=${newSeed}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf,f8d3d0,fcdcc1,d7e9b9,b3ffb3,b3ffff&mouth=concerned,default,disbelief,eating,grimace,sad,serious,smile,tongue,twinkle&eyes=default,happy,surprised,wink,side,hearts`;
+    setSeed(newSeed);
+    setAvatarUrl(url);
+  };
+
+  useEffect(() => { roll(); }, []);
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+      className="bg-slate-900 border border-slate-700 p-10 rounded-3xl text-center shadow-2xl max-w-md w-full"
+    >
+      <h2 className="text-3xl font-black text-white mb-2">創造你的專屬角色</h2>
+      <p className="text-slate-400 mb-8">不滿意的話？點擊骰子換一個！</p>
+      
+      <div className="flex justify-center mb-8">
+        <div className="relative group p-4 bg-white/5 rounded-full border-2 border-indigo-500/30">
+          <img src={avatarUrl} alt="Avatar" className="w-40 h-40 rounded-full" />
+          <button 
+            onClick={roll}
+            className="absolute bottom-0 right-0 p-3 bg-indigo-600 rounded-full text-white shadow-lg hover:scale-110 transition-transform"
+          >
+            <Dice5 size={20} />
+          </button>
+        </div>
+      </div>
+
+      <div className="text-xs text-indigo-400 font-mono mb-8 uppercase tracking-widest">
+        Character Seed: {seed.substring(0, 8)}
+      </div>
+
+      <button
+        onClick={() => onConfirm(avatarUrl)}
+        className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-lg shadow-lg shadow-indigo-500/20 transition-all"
+      >
+        以這個角色開始遊戲！
+      </button>
+    </motion.div>
+  );
+}
 
 export default function App() {
   const scriptIdRef = useRef<number>(1);
@@ -128,6 +177,7 @@ export default function App() {
       const parsed = JSON.parse(savedUser);
       setUser(parsed);
       // 直接 inline fetch，不依賴還沒定義的 fetchSurveys/fetchRecords
+      setPhase(prev => prev === 'login' ? 'lobby' : prev);
       fetch(`/api/surveys/${parsed.id}`)
         .then(r => r.json())
         .then(data => setSurveys(data.surveys || []));
@@ -407,10 +457,13 @@ export default function App() {
 
   const handleActComplete = useCallback(() => {
     // 🌟 結局走完 → 進入「真相大白」階段
-    if (currentActId.startsWith('ending_')) {
+    if (currentActId.includes('ending')) {
       setIsActPlaying(false);
       setCurrentActId('');
-      setPhase('truth_revealed');
+      
+      // 🌟 核心修正：演完結局後，切換到「成功/失敗結算畫面 (game_ending)」
+      // 這裡會觸發 GameEndingScreen，並根據 isKillerCaught 顯示對應文案
+      setPhase('game_ending');
       if (isHost) socket?.emit('start_ending_phase');
       return;
     }
@@ -551,11 +604,23 @@ export default function App() {
       setTurnEndTime(state.turnEndTime || 0);
 
       if (state.scriptId) {
-        scriptIdRef.current = state.scriptId;
-        const script = SCRIPTS.find(s => s.id === state.scriptId);
-        if (script) setPreviewScript(script);
-      }
+            scriptIdRef.current = state.scriptId;
+            const script = SCRIPTS.find(s => s.id === state.scriptId);
+            if (script) {
+              setPreviewScript(script);
 
+              // 🌟 核心修復：重新連線時，根據後端記錄的分配角色，把 currentCharacterIndex 設定回來！
+              if (user?.email && state.users) {
+                const me = state.users.find((u: any) => u.email === user.email);
+                if (me && me.assignedCharacter) {
+                  const charIdx = script.characters.findIndex((c: any) => c.name === me.assignedCharacter);
+                  if (charIdx >= 0) {
+                    setCurrentCharacterIndex(charIdx);
+                  }
+                }
+              }
+            }
+          }
       if (state.currentActId) {
         setCurrentActId(state.currentActId);
         setIsActPlaying(true);
@@ -611,8 +676,8 @@ export default function App() {
 
       setIsActPlaying(prev => {
         if (!prev) {
-          // 🌟 修改：根據當前房間的劇本 ID 決定序章 ID
-          const scriptId = Number(roomState?.scriptId) || 1;
+          // 🌟 終極修正：改用 scriptIdRef.current，徹底避開 React 閉包陷阱！
+          const scriptId = scriptIdRef.current || 1;
           setCurrentActId(`script${scriptId}_prologue`); 
           return true;
         }
@@ -1318,7 +1383,7 @@ export default function App() {
       setUser(data.user);
       localStorage.setItem('larp_user', JSON.stringify(data.user)); // 👈 加這行
       setSpeechRateHistory([]);
-      setPhase('intro');
+      setPhase('avatar_selection' as any);
       fetchSurveys(data.user.id);
       fetchRecords(data.user.id);
     }
@@ -1402,7 +1467,8 @@ export default function App() {
     // 會議階段是輪流制，用自己的 UI，不重複顯示
     if (phase === 'game_meeting') return null;
 
-    const isFreeMicPhase = ['character_preview', 'search_end'].includes(phase);
+
+    const isFreeMicPhase = ['character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'truth_revealed'].includes(phase);
     if (!isFreeMicPhase) return null;
 
     return (
@@ -1456,7 +1522,7 @@ export default function App() {
 
   const renderBottomRightControls = () => {
     if (!isGameStarted) return null;
-    const allowedPhases = ['character_preview', 'game_profile', 'game_search', 'search_end'];
+    const allowedPhases = ['character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'truth_revealed'];
     if (!allowedPhases.includes(phase)) return null;
 
     return (
@@ -1612,20 +1678,52 @@ export default function App() {
   // =====================================================================
   // Main Render
   // =====================================================================
-
+  // 🌟 核心修復 2：攔截「資料還沒抓到，但畫面急著渲染」導致的崩潰白畫面
+    const isGamePhase = ['room_lobby', 'character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'game_meeting', 'game_voting', 'game_ending', 'truth_revealed'].includes(phase);
+    
+    if (isGamePhase && (!roomState || !previewScript)) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white transition-colors duration-1000">
+          <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-6" />
+          <h2 className="text-2xl font-bold tracking-widest text-indigo-300">正在恢復遊戲資料...</h2>
+          <p className="text-slate-500 mt-2">請稍候，系統正在為您重新連線</p>
+        </div>
+      );
+    }
   return (
     <div className={cn(
       "min-h-screen flex flex-col items-center justify-center p-6 transition-colors duration-1000",
       isGameStarted ? "bg-slate-950 text-slate-200" : "bg-gradient-to-br from-slate-50 to-indigo-50"
     )}>
-      {/* Persistent Header Icon */}
+      <AudioManager 
+        phase={phase} 
+        scriptId={roomState?.scriptId ?? 1} 
+        isMicOn={isMicOn} 
+      />
+      {/* Persistent Header Icon — 顯示玩家選擇的自訂頭貼 */}
       {user && (
         <div className="fixed top-6 right-6 z-40">
           <button
             onClick={() => setShowRecordsPanel(true)}
-            className="p-3 bg-white rounded-2xl shadow-lg border border-slate-100 text-indigo-600 hover:scale-110 transition-transform active:scale-95"
+            className="group relative w-14 h-14 bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden hover:scale-110 transition-transform active:scale-95 flex items-center justify-center"
           >
-            <UserCircle size={28} />
+            {user.avatar ? (
+              // 如果有頭貼資料，則顯示該圖片
+              <img 
+                src={user.avatar} 
+                alt="個人紀錄" 
+                className="w-full h-full object-cover bg-slate-50"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              // 備援：若無頭貼資料則顯示原本的圖示
+              <UserCircle size={28} className="text-indigo-600" />
+            )}
+            
+            {/* 懸浮提示文字 */}
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+              <ClipboardList size={20} className="text-white" />
+            </div>
           </button>
         </div>
       )}
@@ -1637,6 +1735,21 @@ export default function App() {
             email={email}
             setEmail={setEmail}
             handleLogin={handleLogin}
+          />
+        )}
+        {/* 🌟 新增：頭貼選擇階段 */}
+        {(phase as any) === 'avatar_selection' && (
+          <AvatarSelectionScreen 
+            key="avatar_selection"
+            onConfirm={(url) => {
+              // 更新 User 物件中的頭貼 URL[cite: 1, 4]
+              if (user) {
+                const updatedUser = { ...user, avatar: url };
+                setUser(updatedUser);
+                localStorage.setItem('larp_user', JSON.stringify(updatedUser));
+              }
+              setPhase('intro'); // 選完後進入介紹畫面
+            }} 
           />
         )}
         {phase === 'intro' && (
@@ -2034,6 +2147,7 @@ export default function App() {
             // 5. 才開始離開
             socket?.emit('leave_room');
             resetRoomState();
+            setPhase('lobby');
             setShowSurveyPrompt(true);
 
             // 改成 3 秒備援刷新（以防 save-dialogue 還沒完成就已經看到空列表）
@@ -2168,8 +2282,10 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {['room_lobby', 'character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'game_meeting'].includes(phase) && renderUserPresenceBar()}
-      {['character_preview', 'game_profile', 'game_search', 'search_end'].includes(phase) && renderBottomRightControls()}
+      {/* 🌟 核心修正：讓真相大白階段 (truth_revealed) 也能顯示頂部玩家狀態列與右下角按鈕 */}
+      {['room_lobby', 'character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'game_meeting', 'truth_revealed'].includes(phase) && renderUserPresenceBar()}
+      
+      {['character_preview', 'game_profile', 'mission_briefing', 'game_search', 'search_end', 'truth_revealed'].includes(phase) && renderBottomRightControls()}
 
       {renderPhaseTimer()}
 
