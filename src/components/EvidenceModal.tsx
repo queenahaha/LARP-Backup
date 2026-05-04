@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { X, Eye } from 'lucide-react';
+
 import { Evidence, ROOMS } from '../gameData';
 
 interface EvidenceModalProps {

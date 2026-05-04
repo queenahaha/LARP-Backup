@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════
 // 伺服器入口
 // ═══════════════════════════════════════════════════════════
-import "dotenv/config"; 
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env.local' }); 
 
 import express from "express";
 import { createServer as createViteServer } from "vite";

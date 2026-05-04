@@ -39,14 +39,16 @@ export const CharacterTraitsPanel: React.FC<CharacterTraitsPanelProps> = ({
   const hasUnlockedAnother = unlockedCharacters.length > 0 && !isAdvancedUnlocked;
   const advancedDisabled = !isAdvancedUnlocked && (!canUnlock || hasUnlockedAnother);
 
-  // 🌟 新增這段：點擊基礎特徵時，直接傳出筆記
+  // 🌟 修改：加入 Array 判斷，自動將陣列合併並換行
   const handleBasicClick = () => {
-    onAddTraitToNote?.('基礎特徵', traits.basic);
+    const content = Array.isArray(traits.basic) ? traits.basic.join('\n\n') : traits.basic;
+    onAddTraitToNote?.('基礎特徵', content);
   };
 
   const handleAdvancedClick = () => {
     if (isAdvancedUnlocked) {
-      onAddTraitToNote?.('進階特徵', traits.advanced);
+      const content = Array.isArray(traits.advanced) ? traits.advanced.join('\n\n') : traits.advanced;
+      onAddTraitToNote?.('進階特徵', content);
       return;
     }
     if (advancedDisabled) return;
@@ -66,27 +68,17 @@ export const CharacterTraitsPanel: React.FC<CharacterTraitsPanelProps> = ({
         </button>
 
         <button
-          onClick={handleAdvancedClick}
-          disabled={advancedDisabled}
-          title={
-            !canUnlock && !isAdvancedUnlocked
-              ? '需於搜查階段解鎖'
-              : hasUnlockedAnother
-                ? '本次搜查階段已解鎖過其他人'
-                : ''
-          }
-          className={cn(
-            'flex-1 px-3 py-2 rounded-lg font-bold text-sm border transition-colors flex items-center justify-center gap-1.5',
-            isAdvancedUnlocked
-              ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
-              : advancedDisabled
-                ? 'bg-slate-50 text-slate-400 border-slate-100 cursor-not-allowed'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
-          )}
-        >
-          {isAdvancedUnlocked ? <Eye size={14} /> : <Lock size={14} />}
-          角色進階特徵
-        </button>
+                    onClick={() => {
+                      onUnlockAdvanced(characterName);
+                      setShowConfirm(false);
+                      // 🌟 確認解鎖後，直接把內容加入筆記 (同樣加上 Array 判斷)
+                      const content = Array.isArray(traits.advanced) ? traits.advanced.join('\n\n') : traits.advanced;
+                      onAddTraitToNote?.('進階特徵', content);
+                    }}
+                    className="flex-1 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-lg transition-colors"
+                  >
+                    確認解鎖
+                  </button>
       </div>
 
       {/* 🌟 修正：createPortal 必須包在 AnimatePresence 的「外層」，動畫套件才能正常運作 */}
