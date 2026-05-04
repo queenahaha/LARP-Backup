@@ -76,7 +76,7 @@ interface Room {
   actBeatReady: Set<string>;
   votes: Record<string, string>;
   voteRound?: number;
-  meetingStage?: 'round_robin' | 'organizing' | 'voting_prompt' | 'free_discussion';
+  meetingStage?: 'pre_organizing' |'round_robin' | 'organizing' | 'voting_prompt' | 'free_discussion';
   meetingReadyUsers?: Set<string>;
   moreDiscussionVotes?: Record<string, boolean>;
   turnsPassed?: number;
@@ -215,6 +215,41 @@ export function registerSocketHandlers(io: Server) {
 
     broadcastMeetingState(roomId);
   }
+  function startRoundRobin(roomId: string) {
+    const room = rooms.get(roomId);
+    if (!room) return;
+
+    room.meetingStage = 'round_robin';
+    room.turnsPassed = 0;
+    room.meetingReadyUsers = new Set();
+    room.moreDiscussionVotes = {};
+
+    room.meetingUsers.forEach(u => {
+      u.isMicOn = false;
+      u.lastSpokeTime = Date.now();
+    });
+    room.currentSpeakerIndex = -1;
+
+    if (room.silenceCheckInterval) clearInterval(room.silenceCheckInterval);
+    room.silenceCheckInterval = setInterval(() => {
+      if (room.currentSpeakerIndex >= 0 && room.currentSpeakerIndex < room.meetingUsers.length && !room.isWarningActive) {
+        const speaker = room.meetingUsers[room.currentSpeakerIndex];
+        if (speaker.isAI || speaker.isMicOn) return;
+        if (Date.now() - speaker.lastSpokeTime > SILENCE_LIMIT) {
+          room.isWarningActive = true;
+          io.to(roomId).emit('silence_warning', { speakerId: speaker.id, countdown: 5 });
+          setTimeout(() => { if (room.isWarningActive) nextTurn(roomId); }, WARNING_DURATION);
+          broadcastMeetingState(roomId);
+        }
+      }
+    }, 1000);
+
+    if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
+    room.phaseEndTime = undefined; // 進入發言不全局倒數
+
+    nextTurn(roomId);
+    io.to(roomId).emit('room_state', getRoomState(roomId));
+  }
 
   function startPhase(roomId: string, phase: AppPhase, durationSeconds: number) {
     const room = rooms.get(roomId)!;
@@ -253,32 +288,16 @@ export function registerSocketHandlers(io: Server) {
 
     if (phase === 'game_meeting') {
 
-      room.meetingStage = 'round_robin';
-      room.turnsPassed = 0; // 🌟 重置回合數
+      // 1. 改成先進入發言前準備階段
+      room.meetingStage = 'pre_organizing';
       room.meetingReadyUsers = new Set();
-      room.moreDiscussionVotes = {};
-
-      room.meetingUsers.forEach(u => {
-        u.isMicOn = false;
-        u.lastSpokeTime = Date.now();
-      });
-      room.currentSpeakerIndex = -1;
-
-      if (room.silenceCheckInterval) clearInterval(room.silenceCheckInterval);
-      room.silenceCheckInterval = setInterval(() => {
-        if (room.currentSpeakerIndex >= 0 && room.currentSpeakerIndex < room.meetingUsers.length && !room.isWarningActive) {
-          const speaker = room.meetingUsers[room.currentSpeakerIndex];
-          if (speaker.isAI || speaker.isMicOn) return;
-          if (Date.now() - speaker.lastSpokeTime > SILENCE_LIMIT) {
-            room.isWarningActive = true;
-            io.to(roomId).emit('silence_warning', { speakerId: speaker.id, countdown: 5 });
-            setTimeout(() => { if (room.isWarningActive) nextTurn(roomId); }, WARNING_DURATION);
-            broadcastMeetingState(roomId);
-          }
-        }
-      }, 1000);
-
-      nextTurn(roomId);
+      
+      // 2. 給予 2 分鐘的發言前整理時間，時間到自動強制進入發言 (呼叫你剛才新建的 startRoundRobin)
+      if (room.phaseTimeout) clearTimeout(room.phaseTimeout);
+      room.phaseEndTime = Date.now() + 120 * 1000;
+      room.phaseTimeout = setTimeout(() => {
+        startRoundRobin(roomId);
+      }, 120 * 1000);
     }
 
     io.to(roomId).emit('room_state', getRoomState(roomId));
@@ -517,9 +536,9 @@ export function registerSocketHandlers(io: Server) {
       if (!room) return;
       const user = room.users.find(u => u.id === socket.id);
       if (user) {
-        // 🌟 把 backpack / allCollectedEvidence 裡的 icon 函式欄位剝掉，只留可序列化的資料
+        // 🌟 把 backpack / allCollectedEvidence 裡的 iconName 函式欄位剝掉，只留可序列化的資料
         const sanitize = (arr: any[]) => 
-          Array.isArray(arr) ? arr.map(({ icon, ...rest }) => rest) : arr;
+          Array.isArray(arr) ? arr.map(({ iconName, ...rest }) => rest) : arr;
         
         const cleanState = {
           ...state,
@@ -1106,7 +1125,9 @@ socket.on('end_act', () => {
         io.to(currentRoomId).emit('room_state', getRoomState(currentRoomId));
 
         if (room.meetingReadyUsers.size >= playingCount) {
-          if (room.meetingStage === 'organizing') {
+          if (room.meetingStage === 'pre_organizing') {
+          startRoundRobin(currentRoomId);
+        } else if (room.meetingStage === 'organizing') {
             if (room.currentRound === 1) {
               startFreeDiscussion(currentRoomId);
             } else {

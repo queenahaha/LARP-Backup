@@ -97,7 +97,11 @@ export class LARPEngine {
   private groqLimiter = new RateLimiter(20); 
   private jobStore = new Map<string, any>();
 
+
   constructor() {
+    console.log("--- 環境變數載入測試 ---");//👈
+    console.log("OpenAI KEY 存在嗎？", !!process.env.OPENAI_API_KEY);
+    console.log("NVIDIA KEY 存在嗎？", !!process.env.NVIDIA_API_KEY);
     this.groqClient = new OpenAI({
       apiKey: process.env.GROQ_API_KEY,
       baseURL: "https://api.groq.com/openai/v1",

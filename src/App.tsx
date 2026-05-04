@@ -1164,55 +1164,52 @@ export default function App() {
   }, [turnEndTime]);
 
   // Pre-acquire mic stream when entering any voice-enabled phase
-  // 使用 isVoicePhase (primitive bool) 當 dep — 同一連續語音旅程中不會重複取得
+ // 🌟 將以下這段 100% 覆蓋您原本最後那個處理 getUserMedia 的 useEffect
+
   useEffect(() => {
-    if (!isVoicePhase) return;
-
-    let stream: MediaStream | null = null;
-    navigator.mediaDevices.getUserMedia({
-      audio: { 
-        echoCancellation: true,    // 維持，避免回音
-        noiseSuppression: false,   // 🌟 關掉，不要砍掉低音量
-        autoGainControl: true,     // 維持，自動放大
-        channelCount: 1,
-        sampleRate: 16000,
-      } 
-    }).then(s => {
-      stream = s;
-      localStreamRef.current = s;
-      // Keep tracks muted until mic is toggled on — this pre-warms the WebRTC connection
-      s.getTracks().forEach(t => { t.enabled = false; });
-
-      // 🌟 核心修正：使用 replaceTrack 將麥克風綁入通道，不觸發 renegotiation
-      Object.values(peerConnections.current).forEach((pc: any) => {
-        const track = s.getAudioTracks()[0];
-        const sender = pc.getSenders()[0]; // 取得剛剛 addTransceiver 建立的通道
-        if (sender && track) {
-          sender.replaceTrack(track).catch((e: any) => console.warn(e));
-        }
-      });
-
-      audioContextRef.current = new AudioContext();
-      const analyser = audioContextRef.current.createAnalyser();
-      analyser.fftSize = 256;
-      const microphone = audioContextRef.current.createMediaStreamSource(s);
-      microphone.connect(analyser);
-      analyserRef.current = analyser;
-      micSourceRef.current = microphone;
-
-    }).catch(err => console.error("Mic pre-acquire error", err));
-
-    return () => {
-      if (stream) stream.getTracks().forEach(t => t.stop());
-      localStreamRef.current = null;
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close();
-        audioContextRef.current = null;
+    // 1. 如果離開語音階段，徹底關閉並清空麥克風流
+    if (!isVoicePhase) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
+        localStreamRef.current = null;
       }
-      stopRecognition();
-    };
-  }, [isVoicePhase]);
+      return;
+    }
 
+    // 2. 進入語音階段（包含真相大白），如果還沒啟動過流，則啟動它
+    if (!localStreamRef.current) {
+      navigator.mediaDevices.getUserMedia({
+        audio: { 
+          echoCancellation: true,    // 避免回音
+          noiseSuppression: false,   // 關掉，避免砍掉低音量
+          autoGainControl: true,     // 自動增益控制[cite: 1]
+          channelCount: 1,
+          sampleRate: 16000,
+        } 
+      }).then(s => {
+        localStreamRef.current = s;
+        
+        // 🌟 預熱：預先將軌道設為不啟用，直到玩家按「開麥」
+        s.getTracks().forEach(t => { t.enabled = isMicOn; });
+
+        // 🌟 WebRTC 連接綁定：讓其他玩家能聽到聲音
+        Object.values(peerConnections.current).forEach((pc: any) => {
+          const track = s.getAudioTracks()[0];
+          const sender = pc.getSenders()[0];
+          if (sender && track) {
+            sender.replaceTrack(track).catch((e: any) => console.warn("[WebRTC] ReplaceTrack 失敗:", e));
+          }
+        });
+        
+        console.log(`[Mic] ${phase} 階段：麥克風硬體流已啟動成功`);
+      }).catch(err => {
+        console.error("[Mic] 無法取得麥克風權限：", err);
+      });
+    } else {
+      // 3. 如果流已經存在，只需確保軌道狀態與 UI 同步
+      localStreamRef.current.getTracks().forEach(t => { t.enabled = isMicOn; });
+    }
+  }, [isVoicePhase, phase]); // 🌟 監聽 phase 確保切換到真相大白時能重新評估
   const stopRecognition = () => {
     recognitionActiveRef.current = false;
     if (recognitionRef.current) {
